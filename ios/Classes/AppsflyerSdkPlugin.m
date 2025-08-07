@@ -872,7 +872,8 @@ static BOOL _isSKADEnabled = false;
     [[AppsFlyerAttribution shared] handleOpenUrl:url options:options];
     
     // Results of this are ORed and NO doesn't affect other delegate interceptors' result.
-    return NO;
+    // return NO;
+    return YES;
     
 }
 // Open URI-scheme for iOS 8 and below
@@ -880,7 +881,8 @@ static BOOL _isSKADEnabled = false;
     [[AppsFlyerAttribution shared] handleOpenUrl:url sourceApplication:sourceApplication annotation:annotation];
     
     // Results of this are ORed and NO doesn't affect other delegate interceptors' result.
-    return NO;
+    // return NO;
+    return YES;
     
 }
 // Open Universal Links
@@ -888,7 +890,8 @@ static BOOL _isSKADEnabled = false;
     [[AppsFlyerAttribution shared] continueUserActivity:userActivity restorationHandler:restorationHandler];
     
     // Results of this are ORed and NO doesn't affect other delegate interceptors' result.
-    return NO;
+    // return NO;
+    return YES;
 }
 
 
