@@ -22,6 +22,7 @@ static BOOL _udpCallback = false;
 static BOOL _isPushNotificationEnabled = false;
 static BOOL _isSandboxEnabled = false;
 static BOOL _isSKADEnabled = false;
+static BOOL _phoneAuthInProgress = false;
 
 
 + (FlutterMethodChannel*)callbackChannel{
@@ -161,6 +162,8 @@ static BOOL _isSKADEnabled = false;
         [self setConsentDataV2:call result:result];
     }else if([@"logAdRevenue" isEqualToString:call.method]){
         [self logAdRevenue:call result:result];
+    }else if([@"setPhoneAuthInProgress" isEqualToString:call.method]){
+        [self setPhoneAuthInProgress:call result:result];
     }
     else{
         result(FlutterMethodNotImplemented);
@@ -434,6 +437,20 @@ static BOOL _isSKADEnabled = false;
 - (void)sendPushNotificationData:(FlutterMethodCall*)call result:(FlutterResult)result{
     NSDictionary* userInfo = call.arguments;
     [[AppsFlyerLib shared] handlePushNotification:userInfo];
+    result(nil);
+}
+
+- (void)setPhoneAuthInProgress:(FlutterMethodCall*)call result:(FlutterResult)result{
+    BOOL val = NO;
+    if ([call.arguments isKindOfClass:[NSNumber class]]) {
+        val = [(NSNumber*)call.arguments boolValue];
+    } else if ([call.arguments isKindOfClass:[NSDictionary class]]) {
+        id inProgress = ((NSDictionary*)call.arguments)[@"inProgress"];
+        if ([inProgress isKindOfClass:[NSNumber class]]) {
+            val = [(NSNumber*)inProgress boolValue];
+        }
+    }
+    _phoneAuthInProgress = val;
     result(nil);
 }
 
@@ -873,7 +890,7 @@ static BOOL _isSKADEnabled = false;
     
     // Results of this are ORed and NO doesn't affect other delegate interceptors' result.
     // return NO;
-    return YES;
+    return _phoneAuthInProgress ? NO : YES;
     
 }
 // Open URI-scheme for iOS 8 and below
