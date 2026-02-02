@@ -2,7 +2,9 @@
 #import "AppsFlyerStreamHandler.h"
 #import <objc/message.h>
 
-
+#ifdef ENABLE_PURCHASE_CONNECTOR
+#import "appsflyer_sdk/appsflyer_sdk-Swift.h"
+#endif
 typedef void (*bypassDidFinishLaunchingWithOption)(id, SEL, NSInteger);
 typedef void (*bypassDisableAdvertisingIdentifier)(id, SEL, BOOL);
 typedef void (*bypassWaitForATTUserAuthorization)(id, SEL, NSTimeInterval);
@@ -57,6 +59,9 @@ static BOOL _phoneAuthInProgress = false;
 }
 
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar>*)registrar {
+#ifdef ENABLE_PURCHASE_CONNECTOR
+    [PurchaseConnectorPlugin registerWithRegistrar:registrar];
+#endif
     id<FlutterBinaryMessenger> messenger = [registrar messenger];
     FlutterMethodChannel *channel = [FlutterMethodChannel methodChannelWithName:afMethodChannel binaryMessenger:messenger];
     FlutterMethodChannel *callbackChannel = [FlutterMethodChannel methodChannelWithName:afCallbacksMethodChannel binaryMessenger:messenger];
@@ -65,7 +70,7 @@ static BOOL _phoneAuthInProgress = false;
     [registrar addMethodCallDelegate:instance channel:callbackChannel];
     [registrar addApplicationDelegate:instance];
     
-    
+
 }
 
 - (void)handleMethodCall:(FlutterMethodCall*)call result:(FlutterResult)result {
@@ -112,6 +117,8 @@ static BOOL _phoneAuthInProgress = false;
         [self setAdditionalData:call result:result];
     }else if([@"validateAndLogInAppIosPurchase" isEqualToString:call.method]){
         [self validateAndLogInAppPurchase:call result:result];
+    }else if([@"validateAndLogInAppPurchaseV2" isEqualToString:call.method]){
+        [self validateAndLogInAppPurchaseV2:call result:result];
     }else if([@"getAppsFlyerUID" isEqualToString:call.method]){
         [self getAppsFlyerUID:result];
     }else if([@"setSharingFilter" isEqualToString:call.method]){
@@ -648,6 +655,59 @@ static BOOL _phoneAuthInProgress = false;
     result(nil);
 }
 
+- (void)validateAndLogInAppPurchaseV2:(FlutterMethodCall*)call result:(FlutterResult)result {
+    NSDictionary* purchaseDetailsMap = call.arguments[@"purchaseDetails"];
+    NSDictionary* additionalParameters = call.arguments[@"additionalParameters"];
+    
+    if (purchaseDetailsMap == nil) {
+        result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                                   message:@"Purchase details cannot be null"
+                                   details:nil]);
+        return;
+    }
+    
+    NSString* purchaseTypeString = purchaseDetailsMap[@"purchaseType"];
+    NSString* transactionId = purchaseDetailsMap[@"purchaseToken"]; // purchaseToken maps to transactionId on iOS
+    NSString* productId = purchaseDetailsMap[@"productId"];
+    
+    if (purchaseTypeString == nil || transactionId == nil || productId == nil) {
+        result([FlutterError errorWithCode:@"INVALID_ARGUMENTS"
+                                   message:@"Purchase details must contain purchaseType, purchaseToken, and productId"
+                                   details:nil]);
+        return;
+    }
+    
+    // Map Dart enum to iOS AFSDKPurchaseType
+    AFSDKPurchaseType purchaseType = [purchaseTypeString isEqualToString:@"subscription"]
+        ? AFSDKPurchaseTypeSubscription
+        : AFSDKPurchaseTypeOneTimePurchase;
+    
+    AFSDKPurchaseDetails *purchaseDetails = [[AFSDKPurchaseDetails alloc] initWithProductId:productId
+                                                                             transactionId:transactionId
+                                                                              purchaseType:purchaseType];
+    
+    // Handle NSNull for additionalParameters
+    NSDictionary* purchaseAdditionalDetails = [additionalParameters isEqual:[NSNull null]] ? nil : additionalParameters;
+    
+    [[AppsFlyerLib shared] validateAndLogInAppPurchase:purchaseDetails
+                             purchaseAdditionalDetails:purchaseAdditionalDetails
+                                            completion:^(NSDictionary * _Nullable response, NSError * _Nullable error) {
+        if (error) {
+            NSLog(@"AppsFlyer Debug: validateAndLogInAppPurchaseV2 failed: %@", error.localizedDescription);
+            result([FlutterError errorWithCode:@"VALIDATION_ERROR"
+                                       message:error.localizedDescription ?: @"Purchase validation failed"
+                                       details:@{
+                                           @"error_code": @(error.code),
+                                           @"error_domain": error.domain ?: @"Unknown"
+                                       }]);
+            return;
+        }
+        
+        NSLog(@"AppsFlyer Debug: validateAndLogInAppPurchaseV2 Success!");
+        result(response);
+    }];
+}
+
 - (void)onValidateSuccess: (NSDictionary*) data{
     [_streamHandler sendResponseToFlutter:afValidatePurchase status:afSuccess data:data];
 }
@@ -760,6 +820,11 @@ static BOOL _phoneAuthInProgress = false;
         // isDebug is a boolean that will come through as an NSNumber
         isDebug = [(NSNumber*)isDebugValue boolValue];
     }
+
+    [AppsFlyerLib shared].appleAppID = appId;
+    [AppsFlyerLib shared].appsFlyerDevKey = devKey;
+    [AppsFlyerLib shared].isDebug = isDebug;
+
     isConversionDataValue = call.arguments[afConversionData];
     if ([isConversionDataValue isKindOfClass:[NSNumber class]]) {
         isConversionData = [(NSNumber*)isConversionDataValue boolValue];
@@ -803,10 +868,6 @@ static BOOL _phoneAuthInProgress = false;
     }
     
     [[AppsFlyerLib shared] setPluginInfoWith:AFSDKPluginFlutter pluginVersion:kAppsFlyerPluginVersion additionalParams:nil];
-    
-    [AppsFlyerLib shared].appleAppID = appId;
-    [AppsFlyerLib shared].appsFlyerDevKey = devKey;
-    [AppsFlyerLib shared].isDebug = isDebug;
     
     
     // SEL WaitForATTSel = NSSelectorFromString(@"waitForATTUserAuthorizationWithTimeoutInterval:");
